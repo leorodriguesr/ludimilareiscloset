@@ -16,6 +16,13 @@ export function phoneDigits(value: string): string {
   return digits.slice(0, 11);
 }
 
+/** Conversa no WhatsApp a partir de um telefone brasileiro com DDD. */
+export function whatsappChatUrl(phone: string): string | null {
+  const digits = phoneDigits(phone);
+  if (digits.length < 10) return null;
+  return `https://wa.me/55${digits}`;
+}
+
 export function cepMask(digits: string): string {
   if (digits.length <= 5) return digits;
   return `${digits.slice(0, 5)}-${digits.slice(5)}`;
