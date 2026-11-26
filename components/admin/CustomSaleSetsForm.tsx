@@ -63,7 +63,34 @@ type Props = {
   descriptionLabel?: string;
   /** Campos e espaçamentos menores (ex.: modal de troca). */
   compact?: boolean;
+  /** Preenche o formulário para editar um produto já adicionado. */
+  initialSets?: CustomSaleSetInput[];
+  /** Um único conjunto, sem o botão de adicionar outro. */
+  single?: boolean;
 };
+
+function priceToDraft(value: number): string {
+  if (!Number.isFinite(value)) return "";
+  return String(Math.round(value * 100) / 100).replace(".", ",");
+}
+
+function draftFromSet(set: CustomSaleSetInput): CustomSetDraft {
+  const pieces =
+    set.pieces.length > 0
+      ? set.pieces.map((piece) => ({
+          key: `piece-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          name: piece.name,
+          size: piece.size,
+          color: piece.color,
+        }))
+      : [newCustomSetPieceDraft()];
+  return {
+    key: `custom-draft-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    description: set.description,
+    price: priceToDraft(set.unitPrice),
+    pieces,
+  };
+}
 
 export function CustomSaleSetsForm({
   onAdd,
@@ -72,8 +99,14 @@ export function CustomSaleSetsForm({
   submitLabel = "Adicionar à venda",
   descriptionLabel = "O que foi vendido?",
   compact = false,
+  initialSets,
+  single = false,
 }: Props) {
-  const [rows, setRows] = useState<CustomSetDraft[]>(() => [newCustomSetDraft()]);
+  const [rows, setRows] = useState<CustomSetDraft[]>(() =>
+    initialSets && initialSets.length > 0
+      ? initialSets.map(draftFromSet)
+      : [newCustomSetDraft()]
+  );
   const [formError, setFormError] = useState<string | null>(null);
 
   function updateSet(key: string, patch: Partial<CustomSetDraft>) {
@@ -513,6 +546,7 @@ export function CustomSaleSetsForm({
           );
         })}
 
+        {!single ? (
         <button
           type="button"
           onClick={handleAddSet}
@@ -538,6 +572,7 @@ export function CustomSaleSetsForm({
           </svg>
           Adicionar outro conjunto
         </button>
+        ) : null}
       </div>
 
       <div

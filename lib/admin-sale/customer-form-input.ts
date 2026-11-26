@@ -2,6 +2,20 @@ export function onlyDigits(value: string, max = 99): string {
   return value.replace(/\D/g, "").slice(0, max);
 }
 
+/**
+ * Telefone brasileiro com DDD (10 ou 11 dígitos).
+ * Descarta o código do país quando o valor colado começa com 55 e ainda
+ * sobra um número completo — típico de copiar do WhatsApp (`+55 62 98189-5559`).
+ * Um DDD 55 digitado sozinho (11 dígitos) permanece.
+ */
+export function phoneDigits(value: string): string {
+  let digits = value.replace(/\D/g, "");
+  if (digits.startsWith("55") && digits.length >= 12) {
+    digits = digits.slice(2);
+  }
+  return digits.slice(0, 11);
+}
+
 export function cepMask(digits: string): string {
   if (digits.length <= 5) return digits;
   return `${digits.slice(0, 5)}-${digits.slice(5)}`;
