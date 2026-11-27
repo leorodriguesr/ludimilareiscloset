@@ -48,8 +48,8 @@ import {
   ADDRESS_COMPLEMENT_MAX_LENGTH,
   ADDRESS_NUMBER_MAX_LENGTH,
   CUSTOMER_NAME_MAX_LENGTH,
-  customerContactAddressValidationError,
   isCustomerContactAddressComplete,
+  isCustomerNamePhoneComplete,
 } from "@/lib/admin-sale/customer-form-complete";
 import {
   cepMask,
@@ -2572,73 +2572,31 @@ function OrderDetailsBody({
   }
 
   async function saveCustomerData() {
-    const nextInternalNotes = customerForm.internalNotes.trim() || null;
-    const nextDeliveryNotes = composeDeliveryNotesFromUserEdit(
-      order.deliveryNotes,
-      order.shippingServiceName,
-      customerForm.deliveryNotes
-    );
-    const notesOnly =
-      !isCustomerContactAddressComplete(customerFieldsForSave) &&
-      customerNotesChanged;
-
-    if (notesOnly) {
-      setSavingCustomer(true);
-      setCustomerError(null);
-      try {
-        const res = await fetch(`/api/admin/orders/${order.id}`, {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            internalNotes: nextInternalNotes,
-            deliveryNotes: nextDeliveryNotes,
-          }),
-        });
-        const data = (await res.json()) as { error?: string };
-        if (!res.ok) {
-          setCustomerError(data.error ?? "Erro ao salvar dados.");
-          return;
-        }
-        setEditingCustomer(false);
-        onPatchOrder(order.id, {
-          internalNotes: nextInternalNotes,
-          deliveryNotes: nextDeliveryNotes,
-        });
-      } catch {
-        setCustomerError("Erro de conexão.");
-      } finally {
-        setSavingCustomer(false);
-      }
-      return;
-    }
-
-    if (!customerForm.recipientName.trim()) {
-      setCustomerError("Informe o nome.");
-      return;
-    }
-    if (customerForm.recipientName.trim().length > CUSTOMER_NAME_MAX_LENGTH) {
+    const name = customerForm.recipientName.trim();
+    if (name.length > CUSTOMER_NAME_MAX_LENGTH) {
       setCustomerError(`Nome: no máximo ${CUSTOMER_NAME_MAX_LENGTH} caracteres.`);
       return;
     }
-    if (onlyDigits(customerForm.phone).length < 10) {
+    const email = customerForm.email.trim();
+    if (email && (!email.includes("@") || !email.includes("."))) {
+      setCustomerError("Informe um e-mail válido.");
+      return;
+    }
+    const phoneDigitCount = onlyDigits(customerForm.phone).length;
+    if (phoneDigitCount > 0 && phoneDigitCount < 10) {
       setCustomerError("Informe um telefone válido.");
       return;
     }
-    const cpfError = cpfValidationError(customerForm.cpf);
-    if (cpfError) {
-      setCustomerError(cpfError);
-      return;
+    if (onlyDigits(customerForm.cpf).length > 0) {
+      const cpfError = cpfValidationError(customerForm.cpf);
+      if (cpfError) {
+        setCustomerError(cpfError);
+        return;
+      }
     }
-    if (onlyDigits(customerForm.destinationCep, 8).length !== 8) {
+    const cepDigits = onlyDigits(customerForm.destinationCep, 8);
+    if (cepDigits.length > 0 && cepDigits.length !== 8) {
       setCustomerError("Informe um CEP válido.");
-      return;
-    }
-    if (!customerForm.addressStreet.trim()) {
-      setCustomerError("Informe a rua.");
-      return;
-    }
-    if (!customerForm.addressNumber.trim()) {
-      setCustomerError("Informe o número.");
       return;
     }
     if (customerForm.addressNumber.trim().length > ADDRESS_NUMBER_MAX_LENGTH) {
@@ -2653,27 +2611,44 @@ function OrderDetailsBody({
       );
       return;
     }
-    if (!customerForm.addressNeighborhood.trim()) {
-      setCustomerError("Informe o bairro.");
-      return;
-    }
-    if (!customerForm.addressCity.trim()) {
-      setCustomerError("Informe a cidade.");
-      return;
-    }
-    if (customerForm.addressState.trim().length !== 2) {
+    const state = customerForm.addressState.trim();
+    if (state.length > 0 && state.length !== 2) {
       setCustomerError("Informe a UF.");
       return;
     }
-    const email = customerForm.email.trim();
-    if (!email) {
-      setCustomerError("Informe o e-mail do cliente.");
-      return;
-    }
-    if (!email.includes("@") || !email.includes(".")) {
-      setCustomerError("Informe um e-mail válido.");
-      return;
-    }
+
+    const nextInternalNotes = customerForm.internalNotes.trim() || null;
+    const nextDeliveryNotes = composeDeliveryNotesFromUserEdit(
+      order.deliveryNotes,
+      order.shippingServiceName,
+      customerForm.deliveryNotes
+    );
+    const saved = {
+      recipientName: name || null,
+      email: email || null,
+      phone: phoneDigitCount > 0 ? onlyDigits(customerForm.phone) : null,
+      cpf: onlyDigits(customerForm.cpf) || null,
+      destinationCep: cepDigits || null,
+      addressStreet: customerForm.addressStreet.trim() || null,
+      addressNumber: customerForm.addressNumber.trim() || null,
+      addressComplement: customerForm.addressComplement.trim() || null,
+      addressNeighborhood: customerForm.addressNeighborhood.trim() || null,
+      addressCity: customerForm.addressCity.trim() || null,
+      addressState: state ? state.toUpperCase() : null,
+    };
+    const dataComplete =
+      order.fulfillmentType === "ARRANGED"
+        ? isCustomerNamePhoneComplete({
+            name,
+            phone: customerForm.phone,
+          })
+        : isCustomerContactAddressComplete(customerFieldsForSave);
+    const customerDataStatus =
+      order.orderSource === "ADMIN_SALE"
+        ? dataComplete
+          ? "COMPLETE"
+          : "PENDING"
+        : "COMPLETE";
 
     setSavingCustomer(true);
     setCustomerError(null);
@@ -2682,17 +2657,7 @@ function OrderDetailsBody({
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          recipientName: customerForm.recipientName,
-          email,
-          phone: customerForm.phone,
-          cpf: customerForm.cpf,
-          destinationCep: customerForm.destinationCep,
-          addressStreet: customerForm.addressStreet,
-          addressNumber: customerForm.addressNumber,
-          addressComplement: customerForm.addressComplement,
-          addressNeighborhood: customerForm.addressNeighborhood,
-          addressCity: customerForm.addressCity,
-          addressState: customerForm.addressState,
+          ...saved,
           internalNotes: nextInternalNotes,
           deliveryNotes: nextDeliveryNotes,
         }),
@@ -2704,20 +2669,10 @@ function OrderDetailsBody({
       }
       setEditingCustomer(false);
       onPatchOrder(order.id, {
-        recipientName: customerForm.recipientName.trim(),
-        email: email || order.email,
-        phone: customerForm.phone.trim(),
-        cpf: customerForm.cpf.trim() || null,
-        destinationCep: customerForm.destinationCep.replace(/\D/g, "") || null,
-        addressStreet: customerForm.addressStreet.trim() || null,
-        addressNumber: customerForm.addressNumber.trim() || null,
-        addressComplement: customerForm.addressComplement.trim() || null,
-        addressNeighborhood: customerForm.addressNeighborhood.trim() || null,
-        addressCity: customerForm.addressCity.trim() || null,
-        addressState: customerForm.addressState.trim().toUpperCase() || null,
+        ...saved,
         internalNotes: nextInternalNotes,
         deliveryNotes: nextDeliveryNotes,
-        customerDataStatus: "COMPLETE",
+        customerDataStatus,
       });
     } catch {
       setCustomerError("Erro de conexão.");
@@ -2739,22 +2694,6 @@ function OrderDetailsBody({
     city: customerForm.addressCity,
     state: customerForm.addressState,
   };
-  const originalInternalNotes = (order.internalNotes ?? "").trim();
-  const originalDeliveryNotes = (saleDeliveryUserNotes(order) ?? "").trim();
-  const customerNotesChanged =
-    customerForm.internalNotes.trim() !== originalInternalNotes ||
-    customerForm.deliveryNotes.trim() !== originalDeliveryNotes;
-  const canSaveCustomer =
-    isCustomerContactAddressComplete(customerFieldsForSave) ||
-    customerNotesChanged;
-  const customerSaveHint = isCustomerContactAddressComplete(
-    customerFieldsForSave
-  )
-    ? null
-    : customerNotesChanged
-      ? "As observações serão salvas e o link de preenchimento da cliente continua ativo."
-      : customerContactAddressValidationError(customerFieldsForSave);
-
   const customerName = orderCustomerName(order);
   const customerPhone = order.phone || order.user?.phone || null;
   const customerWhatsappUrl = customerPhone ? whatsappChatUrl(customerPhone) : null;
@@ -2974,7 +2913,6 @@ function OrderDetailsBody({
               <EditField label="E-mail">
                 <EditInput
                   type="email"
-                  required
                   value={customerForm.email}
                   onChange={(e) => setCustomerForm((f) => ({ ...f, email: e.target.value }))}
                 />
@@ -3125,20 +3063,12 @@ function OrderDetailsBody({
 
             {customerError ? (
               <p className="text-xs text-red-600">{customerError}</p>
-            ) : customerSaveHint ? (
-              <p
-                className={`text-xs ${
-                  customerNotesChanged ? "text-stone-500" : "text-amber-700"
-                }`}
-              >
-                {customerSaveHint}
-              </p>
             ) : null}
 
             <div className="flex gap-2">
               <button
                 type="button"
-                disabled={savingCustomer || !canSaveCustomer}
+                disabled={savingCustomer}
                 onClick={() => void saveCustomerData()}
                 className="flex-1 rounded-lg bg-stone-900 py-2 text-sm font-medium text-white hover:bg-stone-800 disabled:cursor-not-allowed disabled:opacity-50"
               >

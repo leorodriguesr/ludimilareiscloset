@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import {
   CustomerDataStatus,
   FulfillmentType,
+  OrderSource,
 } from "@/app/generated/prisma/client";
 import {
   canManuallyMarkCarrierAsShipped,
@@ -10,6 +11,13 @@ import {
 import { deliveredAtOnStatusChange } from "@/lib/orders/delivered-at";
 import { prisma } from "@/lib/prisma";
 import { requireAdminApi } from "@/lib/require-admin-api";
+import {
+  ADDRESS_COMPLEMENT_MAX_LENGTH,
+  ADDRESS_NUMBER_MAX_LENGTH,
+  CUSTOMER_NAME_MAX_LENGTH,
+  isCustomerContactAddressComplete,
+  isCustomerNamePhoneComplete,
+} from "@/lib/admin-sale/customer-form-complete";
 import { cpfValidationError } from "@/lib/validation/cpf";
 
 const VALID_SHIPPING_STATUSES = [
@@ -140,8 +148,11 @@ export async function PATCH(
 
   const recipientName = asOptionalString(b.recipientName);
   if (recipientName !== undefined) {
-    if (isCustomerUpdate && !recipientName) {
-      return NextResponse.json({ error: "Informe o nome." }, { status: 400 });
+    if (recipientName && recipientName.length > CUSTOMER_NAME_MAX_LENGTH) {
+      return NextResponse.json(
+        { error: `Nome: no máximo ${CUSTOMER_NAME_MAX_LENGTH} caracteres.` },
+        { status: 400 }
+      );
     }
     updates.recipientName = recipientName;
   }
@@ -151,87 +162,84 @@ export async function PATCH(
       return NextResponse.json({ error: "E-mail inválido." }, { status: 400 });
     }
     const email = typeof b.email === "string" ? b.email.trim().toLowerCase() : "";
-    if (!email) {
-      return NextResponse.json(
-        { error: "Informe o e-mail do cliente." },
-        { status: 400 }
-      );
-    }
-    if (!email.includes("@") || !email.includes(".")) {
+    if (email && (!email.includes("@") || !email.includes("."))) {
       return NextResponse.json({ error: "Informe um e-mail válido." }, { status: 400 });
     }
-    updates.email = email;
+    updates.email = email || null;
   }
 
   const phone = asOptionalString(b.phone);
   if (phone !== undefined) {
-    if (!phone || onlyDigits(phone).length < 10) {
+    if (phone && onlyDigits(phone).length < 10) {
       return NextResponse.json({ error: "Informe um telefone válido." }, { status: 400 });
     }
-    updates.phone = onlyDigits(phone);
+    updates.phone = phone ? onlyDigits(phone) : null;
   }
 
   const cpf = asOptionalString(b.cpf);
   if (cpf !== undefined) {
-    if (!cpf) {
-      return NextResponse.json({ error: "Informe o CPF." }, { status: 400 });
+    if (cpf) {
+      const cpfError = cpfValidationError(cpf);
+      if (cpfError) {
+        return NextResponse.json({ error: cpfError }, { status: 400 });
+      }
+      updates.cpf = onlyDigits(cpf);
+    } else {
+      updates.cpf = null;
     }
-    const cpfError = cpfValidationError(cpf);
-    if (cpfError) {
-      return NextResponse.json({ error: cpfError }, { status: 400 });
-    }
-    updates.cpf = onlyDigits(cpf);
   }
 
   const destinationCep = asOptionalString(b.destinationCep);
   if (destinationCep !== undefined) {
-    if (!destinationCep || onlyDigits(destinationCep).length !== 8) {
+    const cepDigits = destinationCep ? onlyDigits(destinationCep) : "";
+    if (cepDigits && cepDigits.length !== 8) {
       return NextResponse.json({ error: "Informe um CEP válido." }, { status: 400 });
     }
-    updates.destinationCep = onlyDigits(destinationCep);
+    updates.destinationCep = cepDigits || null;
   }
 
   const addressStreet = asOptionalString(b.addressStreet);
-  if (addressStreet !== undefined) {
-    if (!addressStreet) {
-      return NextResponse.json({ error: "Informe a rua." }, { status: 400 });
-    }
-    updates.addressStreet = addressStreet;
-  }
+  if (addressStreet !== undefined) updates.addressStreet = addressStreet;
 
   const addressNumber = asOptionalString(b.addressNumber);
   if (addressNumber !== undefined) {
-    if (!addressNumber) {
-      return NextResponse.json({ error: "Informe o número." }, { status: 400 });
+    if (addressNumber && addressNumber.length > ADDRESS_NUMBER_MAX_LENGTH) {
+      return NextResponse.json(
+        { error: `Número: no máximo ${ADDRESS_NUMBER_MAX_LENGTH} caracteres.` },
+        { status: 400 }
+      );
     }
     updates.addressNumber = addressNumber;
   }
 
   const addressComplement = asOptionalString(b.addressComplement);
-  if (addressComplement !== undefined) updates.addressComplement = addressComplement;
+  if (addressComplement !== undefined) {
+    if (
+      addressComplement &&
+      addressComplement.length > ADDRESS_COMPLEMENT_MAX_LENGTH
+    ) {
+      return NextResponse.json(
+        {
+          error: `Complemento: no máximo ${ADDRESS_COMPLEMENT_MAX_LENGTH} caracteres.`,
+        },
+        { status: 400 }
+      );
+    }
+    updates.addressComplement = addressComplement;
+  }
 
   const addressNeighborhood = asOptionalString(b.addressNeighborhood);
-  if (addressNeighborhood !== undefined) {
-    if (!addressNeighborhood) {
-      return NextResponse.json({ error: "Informe o bairro." }, { status: 400 });
-    }
-    updates.addressNeighborhood = addressNeighborhood;
-  }
+  if (addressNeighborhood !== undefined) updates.addressNeighborhood = addressNeighborhood;
 
   const addressCity = asOptionalString(b.addressCity);
-  if (addressCity !== undefined) {
-    if (!addressCity) {
-      return NextResponse.json({ error: "Informe a cidade." }, { status: 400 });
-    }
-    updates.addressCity = addressCity;
-  }
+  if (addressCity !== undefined) updates.addressCity = addressCity;
 
   const addressState = asOptionalString(b.addressState);
   if (addressState !== undefined) {
-    if (!addressState || addressState.length !== 2) {
+    if (addressState && addressState.length !== 2) {
       return NextResponse.json({ error: "Informe a UF." }, { status: 400 });
     }
-    updates.addressState = addressState.toUpperCase();
+    updates.addressState = addressState ? addressState.toUpperCase() : null;
   }
 
   const internalNotes = asOptionalString(b.internalNotes);
@@ -244,9 +252,65 @@ export async function PATCH(
     updates.deliveryNotes = deliveryNotes;
   }
 
-  // Edição manual no admin equivale ao preenchimento pelo cliente.
-  if (isCustomerUpdate) {
-    updates.customerDataStatus = CustomerDataStatus.COMPLETE;
+  // Dados parciais continuam pendentes; só marca completo quando o mínimo da entrega está preenchido.
+  if (isCustomerUpdate || "email" in b || "addressComplement" in b) {
+    const current = await prisma.order.findUnique({
+      where: { id },
+      select: {
+        orderSource: true,
+        fulfillmentType: true,
+        recipientName: true,
+        email: true,
+        phone: true,
+        cpf: true,
+        destinationCep: true,
+        addressStreet: true,
+        addressNumber: true,
+        addressComplement: true,
+        addressNeighborhood: true,
+        addressCity: true,
+        addressState: true,
+      },
+    });
+    if (!current) {
+      return NextResponse.json({ error: "Pedido não encontrado." }, { status: 404 });
+    }
+
+    const text = (key: keyof typeof current) => {
+      if (key in updates) {
+        const value = updates[key];
+        return typeof value === "string" ? value : "";
+      }
+      const value = current[key];
+      return typeof value === "string" ? value : "";
+    };
+
+    const complete =
+      current.fulfillmentType === FulfillmentType.ARRANGED
+        ? isCustomerNamePhoneComplete({
+            name: text("recipientName"),
+            phone: text("phone"),
+          })
+        : isCustomerContactAddressComplete({
+            name: text("recipientName"),
+            email: text("email"),
+            phone: text("phone"),
+            cpf: text("cpf"),
+            destinationCep: text("destinationCep"),
+            street: text("addressStreet"),
+            number: text("addressNumber"),
+            complement: text("addressComplement"),
+            neighborhood: text("addressNeighborhood"),
+            city: text("addressCity"),
+            state: text("addressState"),
+          });
+
+    updates.customerDataStatus =
+      current.orderSource === OrderSource.ADMIN_SALE
+        ? complete
+          ? CustomerDataStatus.COMPLETE
+          : CustomerDataStatus.PENDING
+        : CustomerDataStatus.COMPLETE;
   }
 
   if (Object.keys(updates).length === 0) {
