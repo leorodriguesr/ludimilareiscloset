@@ -13,6 +13,12 @@ const MIN_BY_SERVICE: Record<number, number> = {
 /** Jadlog e Loggi exigem que insurance_value = total declarado em products[]. */
 const EXACT_INSURANCE_SERVICES = new Set([3, 31]);
 
+/**
+ * Correios recusa seguro acima deste valor em envio não comercial (E-CRT-0001).
+ * PAC, SEDEX e Mini Envios saem com `non_commercial: true`.
+ */
+export const NON_COMMERCIAL_MAX_INSURANCE_BRL = 1000;
+
 /** Melhor Envio e SuperFrete recusam unitary_value 0 (brinde, cortesia). */
 export const MIN_DECLARED_UNIT_VALUE_BRL = 0.01;
 
@@ -33,7 +39,8 @@ export function declaredProductsTotal(
 
 /**
  * Loggi/Jadlog exigem o seguro igual à soma declarada.
- * Nos demais, mantém o valor pedido quando ele já cobre a declaração.
+ * Nos demais, mantém o valor pedido quando ele já cobre a declaração,
+ * com teto de R$ 1.000 (envio não comercial dos Correios).
  */
 export function insuranceMatchingDeclaration(
   serviceId: number,
@@ -42,7 +49,8 @@ export function insuranceMatchingDeclaration(
 ): number {
   if (EXACT_INSURANCE_SERVICES.has(serviceId)) return declaredTotal;
   const base = Number.isFinite(requested) ? Math.max(0, requested) : 0;
-  return Math.round(Math.max(base, declaredTotal) * 100) / 100;
+  const matched = Math.round(Math.max(base, declaredTotal) * 100) / 100;
+  return Math.min(matched, NON_COMMERCIAL_MAX_INSURANCE_BRL);
 }
 
 export function minInsuranceForService(serviceId: number): number | null {

@@ -25,3 +25,10 @@ test("Loggi usa o seguro igual à soma declarada, inclusive o brinde", () => {
 test("serviço sem seguro exato preserva o valor pedido quando ele cobre a declaração", () => {
   assert.equal(insuranceMatchingDeclaration(1, 100, 120), 120);
 });
+
+test("Correios limita o seguro não comercial a R$ 1.000 quando as peças passam disso", () => {
+  assert.equal(insuranceMatchingDeclaration(1, 1500, 1500), 1000);
+  assert.equal(insuranceMatchingDeclaration(2, 2500, 800), 1000);
+  assert.equal(insuranceMatchingDeclaration(17, 1000.01, 1000.01), 1000);
+  assert.equal(insuranceMatchingDeclaration(1, 999.99, 999.99), 999.99);
+});
