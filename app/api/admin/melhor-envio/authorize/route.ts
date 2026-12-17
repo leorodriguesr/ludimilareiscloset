@@ -50,5 +50,3 @@ export async function GET() {
     );
   }
 }
-
-export { OAUTH_STATE_COOKIE };
