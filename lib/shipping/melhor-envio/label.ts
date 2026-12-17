@@ -18,6 +18,7 @@ import {
   providerShipmentStatusFromPayload,
 } from "@/lib/shipping/service-id";
 import {
+  capNonCommercialDeclaredProducts,
   declaredProductsTotal,
   declaredUnitValue,
   insuranceMatchingDeclaration,
@@ -92,12 +93,14 @@ export async function createMelhorEnvioLabelForOrder(
   const createdIds: string[] = [];
   let checkoutError: string | undefined;
 
-  const products = input.products.map((p, idx) => ({
-    id: `item-${idx + 1}`,
-    name: p.name.slice(0, 100),
-    quantity: p.quantity,
-    unitary_value: declaredUnitValue(p.unitary_value),
-  }));
+  const products = capNonCommercialDeclaredProducts(
+    input.products.map((p, idx) => ({
+      id: `item-${idx + 1}`,
+      name: p.name.slice(0, 100),
+      quantity: p.quantity,
+      unitary_value: declaredUnitValue(p.unitary_value),
+    }))
+  );
   const insurance = insuranceMatchingDeclaration(
     input.serviceId,
     declaredProductsTotal(products),
@@ -224,11 +227,13 @@ export async function createMelhorEnvioReverseLabel(
   });
 
   const volume = volumesFromInput(input, null)[0]!;
-  const products = input.products.map((p) => ({
-    name: p.name.slice(0, 100),
-    quantity: p.quantity,
-    unitary_value: declaredUnitValue(p.unitary_value),
-  }));
+  const products = capNonCommercialDeclaredProducts(
+    input.products.map((p) => ({
+      name: p.name.slice(0, 100),
+      quantity: p.quantity,
+      unitary_value: declaredUnitValue(p.unitary_value),
+    }))
+  );
   const insurance = insuranceMatchingDeclaration(
     input.serviceId,
     declaredProductsTotal(products),

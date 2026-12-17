@@ -4,6 +4,7 @@
  */
 
 import {
+  capNonCommercialDeclaredProducts,
   declaredProductsTotal,
   declaredUnitValue,
   insuranceMatchingDeclaration,
@@ -149,11 +150,13 @@ export async function createSuperfreteLabelForOrder(input: LabelInput): Promise<
     : store;
   const toParty = toSuperfreteParty(input.to, "Destinatário");
 
-  const products = input.products.map((p) => ({
-    name: p.name.slice(0, 100),
-    quantity: p.quantity,
-    unitary_value: declaredUnitValue(p.unitary_value),
-  }));
+  const products = capNonCommercialDeclaredProducts(
+    input.products.map((p) => ({
+      name: p.name.slice(0, 100),
+      quantity: p.quantity,
+      unitary_value: declaredUnitValue(p.unitary_value),
+    }))
+  );
   const insurance = normalizeSuperfreteInsurance(
     insuranceMatchingDeclaration(
       input.serviceId,

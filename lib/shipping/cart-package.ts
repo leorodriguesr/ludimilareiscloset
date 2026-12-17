@@ -1,6 +1,10 @@
 import { prisma } from "@/lib/prisma";
 import type { SuperFreteProductInput } from "@/lib/shipping/superfrete";
-import { normalizeSuperfreteInsurance } from "@/lib/shipping/insurance";
+import {
+  capNonCommercialProductInsurance,
+  declaredProductsTotal,
+  normalizeSuperfreteInsurance,
+} from "@/lib/shipping/insurance";
 import { packageToSuperFreteKgCm } from "@/lib/shipping/superfrete";
 
 /** Embalagem padrão quando o produto não tem medidas/peso cadastrados. */
@@ -63,7 +67,6 @@ export async function buildCartShippingPackage(
   let lengthCm = DEFAULT_SHIPPING_PACKAGE.lengthCm;
   let widthCm = DEFAULT_SHIPPING_PACKAGE.widthCm;
   let heightCm = DEFAULT_SHIPPING_PACKAGE.heightCm;
-  let insuranceDeclaredRaw = 0;
   const sfProducts: SuperFreteProductInput[] = [];
 
   for (const p of products) {
@@ -85,8 +88,6 @@ export async function buildCartShippingPackage(
     if (dims.widthCm > widthCm) widthCm = dims.widthCm;
     if (dims.heightCm > heightCm) heightCm = dims.heightCm;
 
-    insuranceDeclaredRaw += Math.max(0, Math.round(p.price * qty * 100) / 100);
-
     const lineInsurance = Math.max(0, Math.round(p.price * qty * 100) / 100);
     sfProducts.push({
       id: p.id,
@@ -99,8 +100,15 @@ export async function buildCartShippingPackage(
     });
   }
 
-  const { insuranceValue, useInsurance } =
-    normalizeSuperfreteInsurance(insuranceDeclaredRaw);
+  const cappedProducts = capNonCommercialProductInsurance(sfProducts);
+  const { insuranceValue, useInsurance } = normalizeSuperfreteInsurance(
+    declaredProductsTotal(
+      cappedProducts.map((product) => ({
+        unitary_value: product.insurance_value ?? 0,
+        quantity: product.quantity,
+      }))
+    )
+  );
 
   return {
     weightGrams,
@@ -109,7 +117,7 @@ export async function buildCartShippingPackage(
     heightCm,
     insuranceDeclared: insuranceValue ?? 0,
     useInsurance,
-    products: sfProducts,
+    products: cappedProducts,
   };
 }
 

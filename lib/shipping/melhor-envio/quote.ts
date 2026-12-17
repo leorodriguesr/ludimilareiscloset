@@ -11,6 +11,10 @@ import {
   type ShippingQuoteResult,
 } from "@/lib/shipping/types";
 import { normalizePostalCode } from "@/lib/shipping/superfrete";
+import {
+  capNonCommercialProductInsurance,
+  NON_COMMERCIAL_MAX_INSURANCE_BRL,
+} from "@/lib/shipping/insurance";
 
 export type MelhorEnvioQuoteProduct = {
   id: string;
@@ -195,10 +199,8 @@ export async function calculateShippingMelhorEnvio(input: {
     );
   }
 
-  const body: Record<string, unknown> = {
-    from: { postal_code: from },
-    to: { postal_code: to },
-    products: input.products.map((p) => ({
+  const products = capNonCommercialProductInsurance(
+    input.products.map((p) => ({
       id: p.id,
       width: p.width,
       height: p.height,
@@ -206,12 +208,27 @@ export async function calculateShippingMelhorEnvio(input: {
       weight: p.weight,
       insurance_value: p.insurance_value ?? 0,
       quantity: Math.max(1, Math.floor(p.quantity)),
-    })),
+    }))
+  );
+  const insuranceValue =
+    input.insuranceValue != null &&
+    Number.isFinite(input.insuranceValue) &&
+    input.insuranceValue > 0
+      ? Math.min(
+          NON_COMMERCIAL_MAX_INSURANCE_BRL,
+          Math.round(input.insuranceValue * 100) / 100
+        )
+      : null;
+
+  const body: Record<string, unknown> = {
+    from: { postal_code: from },
+    to: { postal_code: to },
+    products,
   };
 
-  if (input.insuranceValue != null && input.insuranceValue > 0) {
+  if (insuranceValue != null) {
     body.options = {
-      insurance_value: input.insuranceValue,
+      insurance_value: insuranceValue,
       receipt: false,
       own_hand: false,
     };
